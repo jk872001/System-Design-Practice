@@ -1,61 +1,65 @@
 # Google Docs — LLD Notes
 
-## 1. What are we designing?
+## 1. What are we building?
 
-A simplified document editor that can:
+We are designing a **simple document editor**.
 
-- Add text
-- Add images
-- Add new lines
-- Add tab spaces
-- Render the document
-- Save the document
+The current code supports:
 
-The goal is to understand the **LLD design and object relationships**, not the complete UI.
+- Adding text
+- Adding images
+- Adding a new line
+- Adding a tab space
+- Rendering the document
+- Saving the document
+
+The important part is not the UI. We are learning how the **objects/classes interact** and why the design is structured this way.
 
 ---
 
-## 2. Main Classes
+# 2. Code Structure
+
+The code has four main parts:
 
 ```text
-DocumentEditor
-     │
-     ├──────────────→ TextDocument
-     │
-     └──────────────→ Persistence
-                         ↑
-                    ┌────┴────┐
-                    │         │
-               FileStorage  DBStorage
+Document Elements
+        ↓
+   TextDocument
+        ↓
+  DocumentEditor
+        ↓
+   Persistence
+```
+
+More specifically:
+
+```text
+DocumentElement
+      ↑
+ ┌────┼───────────────┐
+ │    │       │       │
+Text Image  NewLine  Tab
 
 
 TextDocument
-     │
-     └──→ DocumentElement[]
-              ↑
-       ┌──────┼───────────────┐
-       │      │       │       │
-      Text   Image  NewLine  Tab
+      │
+      └── contains DocumentElement[]
+
+
+DocumentEditor
+      │
+      ├── TextDocument
+      │
+      └── Persistence
+             ↑
+        ┌────┴────┐
+        │         │
+   FileStorage  DBStorage
 ```
-
-### Responsibilities
-
-| Class / Interface | Responsibility |
-|---|---|
-| `DocumentEditor` | Provides document operations and coordinates them |
-| `TextDocument` | Stores document elements and renders them |
-| `DocumentElement` | Contract for document elements |
-| `TextElement` | Stores and renders text |
-| `ImageElement` | Stores and renders an image |
-| `NewLineElement` | Represents a line break |
-| `TabSpaceElement` | Represents a tab |
-| `Persistence` | Contract for saving |
-| `FileStorage` | File-based persistence |
-| `DBStorage` | Database persistence |
 
 ---
 
-## 3. DocumentElement
+# 3. DocumentElement
 
 ```typescript
 interface DocumentElement {
@@ -63,13 +67,26 @@ interface DocumentElement {
 }
 ```
 
-Think of an interface as a **contract**.
+`DocumentElement` is an **interface**, so think of it as a contract.
 
 It says:
 
-> Every document element must provide `render()`.
+> Any object that is a `DocumentElement` must have a `render()` method that returns a string.
 
-Different elements implement it differently.
+We have four implementations:
+
+```text
+TextElement
+ImageElement
+NewLineElement
+TabSpaceElement
+```
+
+---
+
+# 4. Concrete Document Elements
+
+## TextElement
 
 ```typescript
 class TextElement implements DocumentElement {
@@ -81,6 +98,26 @@ class TextElement implements DocumentElement {
 }
 ```
 
+It stores text.
+
+Example:
+
+```typescript
+const text = new TextElement("Hello");
+
+text.render();
+```
+
+returns:
+
+```text
+Hello
+```
+
+---
+
+## ImageElement
+
 ```typescript
 class ImageElement implements DocumentElement {
     constructor(private imagePath: string) {}
@@ -91,42 +128,66 @@ class ImageElement implements DocumentElement {
 }
 ```
 
-So both can be treated as `DocumentElement`.
+It represents an image.
+
+Example:
+
+```typescript
+const image = new ImageElement("picture.jpg");
+
+image.render();
+```
+
+returns:
+
+```text
+[Image: picture.jpg]
+```
 
 ---
 
-## 4. Why `DocumentElement[]`?
+# 5. Why do all these classes implement DocumentElement?
 
-`TextDocument` stores:
+Because we want `TextDocument` to work with **any kind of document element**.
+
+Instead of:
 
 ```typescript
-private documentElements: DocumentElement[] = [];
+TextElement[]
 ```
 
-The array can contain:
+we use:
+
+```typescript
+DocumentElement[]
+```
+
+So the document can contain:
 
 ```text
 TextElement
-ImageElement
 NewLineElement
 TabSpaceElement
+ImageElement
 ```
 
-The document does not need to know the concrete type.
+all in the same collection.
 
-It simply does:
+This is **polymorphism**.
+
+The `TextDocument` does not need to know the concrete type.
+
+It can simply do:
 
 ```typescript
 element.render();
 ```
 
-The correct implementation of `render()` is called based on the actual object.
-
-This is **polymorphism**.
+The actual object's `render()` method will execute.
 
 ---
 
-## 5. TextDocument
+# 6. TextDocument
 
 ```typescript
 class TextDocument {
@@ -148,35 +209,277 @@ class TextDocument {
 }
 ```
 
-Its main job is to:
+Its main responsibilities are:
 
-1. Store document elements.
-2. Render all stored elements.
+1. Store the document elements.
+2. Render all the stored elements.
 
-Example internal state:
+For example, after:
+
+```typescript
+doc.addElement(new TextElement("Hello"));
+doc.addElement(new NewLineElement());
+doc.addElement(new ImageElement("cat.jpg"));
+```
+
+the document contains:
 
 ```text
-TextDocument
-    │
-    └── documentElements
-          ├── TextElement("Hello")
-          ├── NewLineElement
-          └── ImageElement("photo.jpg")
+documentElements
+      │
+      ├── TextElement("Hello")
+      ├── NewLineElement
+      └── ImageElement("cat.jpg")
+```
+
+When `document.render()` is called:
+
+```text
+TextElement.render()
+        ↓
+"Hello"
+
+NewLineElement.render()
+        ↓
+"\n"
+
+ImageElement.render()
+        ↓
+"[Image: cat.jpg]"
+```
+
+The results are concatenated into one string.
+
+---
+
+# 7. Persistence
+
+We have another interface:
+
+```typescript
+interface Persistence {
+    save(data: string): void;
+}
+```
+
+Again, this is a contract.
+
+It says:
+
+> Any persistence implementation must provide a `save()` method.
+
+We have two implementations:
+
+```typescript
+class FileStorage implements Persistence {
+    save(data: string): void {
+        console.log("Saving to file:", data);
+    }
+}
+```
+
+and:
+
+```typescript
+class DBStorage implements Persistence {
+    save(data: string): void {
+        console.log("Saving to database:", data);
+    }
+}
+```
+
+So:
+
+```text
+             Persistence
+              ↑       ↑
+              │       │
+        FileStorage  DBStorage
+```
+
+The caller only needs to know that the object supports:
+
+```typescript
+save(data)
 ```
 
 ---
 
-## 6. What does `render()` mean?
+# 8. DocumentEditor
 
-There are two different ideas that should not be confused.
+```typescript
+class DocumentEditor {
+    private renderedDocument = "";
 
-### UI rendering
+    constructor(
+        private document: TextDocument,
+        private storage: Persistence
+    ) {}
+```
 
-The browser/React displays things on the screen while the user interacts with the application.
+`DocumentEditor` is the main class through which the client performs document operations.
 
-That is **outside this LLD**.
+It has two dependencies:
 
-### Document rendering
+```text
+TextDocument
+Persistence
+```
+
+These dependencies are passed through the constructor.
+
+The editor does not create them itself.
+
+---
+
+## addText()
+
+```typescript
+addText(text: string): void {
+    this.document.addElement(
+        new TextElement(text)
+    );
+}
+```
+
+When the client calls:
+
+```typescript
+editor.addText("Hello");
+```
+
+the flow is:
+
+```text
+editor.addText("Hello")
+        ↓
+new TextElement("Hello")
+        ↓
+document.addElement(...)
+        ↓
+documentElements[]
+```
+
+---
+
+## addImage()
+
+```typescript
+addImage(imagePath: string): void {
+    this.document.addElement(
+        new ImageElement(imagePath)
+    );
+}
+```
+
+Same idea, but it creates an `ImageElement`.
+
+---
+
+## addNewLine()
+
+```typescript
+addNewLine(): void {
+    this.document.addElement(
+        new NewLineElement()
+    );
+}
+```
+
+---
+
+## addTabSpace()
+
+```typescript
+addTabSpace(): void {
+    this.document.addElement(
+        new TabSpaceElement()
+    );
+}
+```
+
+---
+
+# 9. Client
+
+The client is the code that actually calls the editor methods.
+
+```typescript
+const doc = new TextDocument();
+
+const storage: Persistence = new FileStorage();
+
+const editor = new DocumentEditor(
+    doc,
+    storage
+);
+```
+
+Then:
+
+```typescript
+editor.addText("Hello, world!");
+
+editor.addNewLine();
+
+editor.addText(
+    "This is a document editor."
+);
+
+editor.addNewLine();
+
+editor.addTabSpace();
+
+editor.addText(
+    "Indented text after a tab space."
+);
+
+editor.addNewLine();
+
+editor.addImage("picture.jpg");
+```
+
+The client is basically **simulating the actions of a user**.
+
+In a real application, the UI would be the caller.
+
+Conceptually:
+
+```text
+User
+ ↓
+UI event
+ ↓
+DocumentEditor method
+ ↓
+TextDocument
+```
+
+---
+
+# 10. Rendering
+
+The code has:
+
+```typescript
+renderDocument(): string {
+    if (this.renderedDocument === "") {
+        this.renderedDocument = this.document.render();
+    }
+
+    return this.renderedDocument;
+}
+```
+
+There are two different meanings of "rendering" to keep separate.
+
+## UI rendering
+
+The browser/React displaying something on the screen.
+
+That is **not implemented by this LLD**.
+
+## Document rendering
 
 Here:
 
@@ -186,7 +489,7 @@ element.render()
 
 means:
 
-> Give me the representation of this document element.
+> Return the representation of that document element.
 
 For example:
 
@@ -197,82 +500,64 @@ TextElement.render()
 
 ImageElement.render()
         ↓
-"[Image: photo.jpg]"
+"[Image: picture.jpg]"
 ```
 
-It does **not** mean that `TextElement.render()` is displaying every character on the screen in real time.
+So `render()` is not necessarily being called for every character typed by the user.
 
 ---
 
-## 7. Who calls `addText()`?
+# 11. Who calls addText()?
 
-The LLD classes do not call it automatically.
+The class does not call its own `addText()` automatically.
 
-The **client/UI layer** is the caller.
+Some external caller has to call it.
 
-For example:
+In our example:
 
 ```typescript
-editor.addText("Hello");
+editor.addText("Hello, world!");
 ```
 
-In a real application, the flow would conceptually be:
+The **client** calls it.
+
+In a real application:
 
 ```text
-User
-  ↓
-UI event
-  ↓
-DocumentEditor.addText()
-  ↓
-TextElement created
-  ↓
-TextDocument.addElement()
+User types something
+        ↓
+UI handles the event
+        ↓
+UI calls editor.addText(...)
+        ↓
+DocumentEditor updates TextDocument
 ```
 
-The client code in our example simply simulates the user's actions.
+The LLD focuses on the domain objects, so the complete UI implementation is outside this code.
 
 ---
 
-## 8. Rendering Flow
+# 12. What does renderDocument() represent?
 
-Suppose the user adds:
-
-```text
-Hello My self is Jitesh
+```typescript
+editor.renderDocument();
 ```
 
-The flow is:
+means:
 
-```text
-editor.addText(...)
-        ↓
-new TextElement(...)
-        ↓
-TextDocument.documentElements[]
-```
+> Give me the current rendered representation of the document.
 
-Later, when the application asks for the rendered document:
+A UI could use this for something like a preview.
 
-```text
-editor.renderDocument()
-        ↓
-document.render()
-        ↓
-element.render()
-        ↓
-TextElement.render()
-        ↓
-"Hello My self is Jitesh"
-```
+But `renderDocument()` itself is **not specifically a Preview Button**.
 
-`renderDocument()` can therefore be thought of as an operation that the UI could use for something such as a preview, but the method itself is not specifically a "Preview button".
+It is simply a method that returns the rendered document.
 
 ---
 
-## 9. `renderedDocument` and Caching
+# 13. Why do we have renderedDocument?
 
-The original implementation had:
+The class has:
 
 ```typescript
 private renderedDocument = "";
@@ -290,43 +575,46 @@ renderDocument(): string {
 }
 ```
 
-The intention is to **cache** the rendered result.
+The intention is **caching**.
 
-Instead of rendering repeatedly:
+The idea is:
 
 ```text
 First call
-   ↓
+    ↓
 document.render()
-   ↓
-save result
-   ↓
-reuse result on later calls
+    ↓
+store the result
+    ↓
+return cached result on later calls
 ```
 
-However, the document is mutable.
+This can avoid rendering the document repeatedly.
 
-If we render once:
+However, there is a problem.
+
+Suppose:
 
 ```text
+First render:
 Hello
 ```
 
-and then add:
+Then we add:
 
 ```text
  World
 ```
 
-the cached value could still be:
+The cached value may still be:
 
 ```text
 Hello
 ```
 
-Therefore, the cache would need invalidation whenever the document changes.
+So the cache must be invalidated whenever the document changes.
 
-For this simple design, directly doing:
+For this simple application, a simpler implementation would be:
 
 ```typescript
 renderDocument(): string {
@@ -334,61 +622,70 @@ renderDocument(): string {
 }
 ```
 
-is simpler and safer.
-
 ---
 
-## 10. Persistence
+# 14. Why do we write `const storage: Persistence` but not `const doc: TextDocument`?
 
-We use:
+We have:
 
 ```typescript
-interface Persistence {
-    save(data: string): void;
-}
+const doc = new TextDocument();
+
+const storage: Persistence = new FileStorage();
 ```
 
-Implementations:
+For `doc`, TypeScript can infer the type:
 
-```text
-             Persistence
-                ↑
-          ┌─────┴─────┐
-          │           │
-     FileStorage   DBStorage
+```typescript
+doc → TextDocument
 ```
 
-The important line is:
+So this:
+
+```typescript
+const doc = new TextDocument();
+```
+
+is effectively understood as:
+
+```typescript
+const doc: TextDocument = new TextDocument();
+```
+
+For storage, we intentionally use the abstraction:
 
 ```typescript
 const storage: Persistence = new FileStorage();
 ```
 
-TypeScript understands the concrete type of:
+The important distinction is:
+
+```text
+Variable type        Actual object
+Persistence    ←    FileStorage
+```
+
+We are saying:
+
+> Treat this object as a `Persistence`, because the rest of the application only needs the `save()` contract.
+
+This makes it easy to replace:
 
 ```typescript
 new FileStorage()
 ```
 
-but we intentionally expose it as the abstraction:
+with:
 
 ```typescript
-Persistence
+new DBStorage()
 ```
-
-This means `DocumentEditor` only cares that the object can:
-
-```typescript
-save(data)
-```
-
-It does not care whether the implementation saves to a file or database.
 
 ---
 
-## 11. Dependency Injection
+# 15. Dependency Injection
 
-`DocumentEditor` receives its dependencies through the constructor:
+This constructor:
 
 ```typescript
 constructor(
@@ -397,13 +694,18 @@ constructor(
 ) {}
 ```
 
-The objects are created outside:
+receives dependencies from outside.
+
+The client creates:
 
 ```typescript
 const doc = new TextDocument();
-
 const storage: Persistence = new FileStorage();
+```
 
+and injects them:
+
+```typescript
 const editor = new DocumentEditor(
     doc,
     storage
@@ -412,15 +714,21 @@ const editor = new DocumentEditor(
 
 This is **Dependency Injection**.
 
-The important design decision is that `DocumentEditor` depends on:
+It also allows `DocumentEditor` to depend on the abstraction:
 
 ```text
-Persistence
+DocumentEditor
+       ↓
+ Persistence
+      ↑
+FileStorage
 ```
 
-rather than directly depending on:
+instead of directly depending on:
 
 ```text
+DocumentEditor
+       ↓
 FileStorage
 ```
 
@@ -428,26 +736,11 @@ This is **Dependency Inversion**.
 
 ---
 
-## 12. SOLID in This Design
+# 16. OCP — An Important Limitation
 
-### S — Single Responsibility
+We discussed whether adding a new `VideoElement` follows the Open/Closed Principle.
 
-Responsibilities are separated:
-
-```text
-TextElement    → text representation
-ImageElement   → image representation
-TextDocument   → document elements
-FileStorage    → file saving
-DBStorage      → database saving
-DocumentEditor → coordinates operations
-```
-
-### O — Open/Closed
-
-`TextDocument` works with the `DocumentElement` abstraction.
-
-We can add:
+We can create:
 
 ```typescript
 class VideoElement implements DocumentElement {
@@ -457,9 +750,13 @@ class VideoElement implements DocumentElement {
 }
 ```
 
-without changing `TextDocument`.
+`TextDocument` does not need to change because it already accepts:
 
-However, the current `DocumentEditor` has methods like:
+```typescript
+DocumentElement
+```
+
+However, our current `DocumentEditor` has specific methods:
 
 ```text
 addText()
@@ -468,74 +765,111 @@ addNewLine()
 addTabSpace()
 ```
 
-So if we specifically want:
-
-```text
-addVideo()
-```
-
-we would need to modify `DocumentEditor`.
-
-This is an important limitation we identified while studying the design.
-
-### L — Liskov Substitution
-
-Any implementation of `DocumentElement` can be used where `DocumentElement` is expected, provided it follows the contract:
+If we want:
 
 ```typescript
-render(): string;
+editor.addVideo(...)
 ```
 
-### I — Interface Segregation
+we have to modify `DocumentEditor`.
 
-The interfaces are small and focused:
+So we should **not claim that the entire design is perfectly closed for modification**.
 
-```text
-DocumentElement → render()
-Persistence      → save()
-```
-
-### D — Dependency Inversion
-
-`DocumentEditor` depends on the `Persistence` abstraction instead of a concrete storage class.
+The `TextDocument` part is extensible, but the current `DocumentEditor` API would need modification for a new dedicated `addX()` operation.
 
 ---
 
-## 13. UML vs Code
+# 17. SOLID Principles We Can See
 
-The UML diagram provided with the course contains a `DocumentRenderer`.
+## S — Single Responsibility
 
-However, the Java code we were given **does not contain a `DocumentRenderer` class**.
-
-In the provided implementation, rendering is handled by:
+Different classes have focused responsibilities:
 
 ```text
-Document
-   ↓
-render()
+TextElement    → text
+ImageElement   → image
+NewLineElement → newline
+TextDocument   → manages document elements
+FileStorage    → file saving
+DBStorage      → database saving
+DocumentEditor → coordinates operations
 ```
-
-and called through:
-
-```text
-DocumentEditor
-   ↓
-renderDocument()
-```
-
-Therefore, our TypeScript conversion follows the **provided Java code**, not the extra `DocumentRenderer` shown in the UML.
-
-This difference is worth noticing instead of assuming that the diagram and implementation are identical.
 
 ---
 
-## 14. Mental Model
+## O — Open/Closed
 
-Remember the design like this:
+`TextDocument` can work with new `DocumentElement` implementations without changing its code.
 
-> **DocumentEditor** = coordinator  
-> **TextDocument** = stores the document  
-> **DocumentElement** = contract for things inside the document  
-> **Text/Image/NewLine/Tab** = concrete elements  
-> **Persistence** = saving contract  
-> **FileStorage/DBStorage** = saving implementations
+But `DocumentEditor` would need a new method if we want a dedicated `addVideo()` operation.
+
+---
+
+## L — Liskov Substitution
+
+Any class implementing:
+
+```typescript
+DocumentElement
+```
+
+should be usable wherever `DocumentElement` is expected.
+
+For example:
+
+```text
+TextElement
+ImageElement
+NewLineElement
+TabSpaceElement
+```
+
+can all be stored in:
+
+```typescript
+DocumentElement[]
+```
+
+---
+
+## I — Interface Segregation
+
+We have small interfaces:
+
+```typescript
+interface DocumentElement {
+    render(): string;
+}
+```
+
+and:
+
+```typescript
+interface Persistence {
+    save(data: string): void;
+}
+```
+
+They contain only the operations relevant to their responsibilities.
+
+---
+
+## D — Dependency Inversion
+
+`DocumentEditor` depends on:
+
+```typescript
+Persistence
+```
+
+rather than:
+
+```typescript
+FileStorage
+```
+
+This reduces coupling between the editor and the storage implementation.
+
+---
+
+
